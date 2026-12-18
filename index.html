@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Colonne">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Editor colonne</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2933; --muted: #6b7280; --line: #e5e7eb;
+    --primary: #1e7a52; --primary-text: #fff; --danger: #c62828;
+    --row-alt: #fafbfc; --row-hl: #e8f3ed; --head: #f8f9fb;
+    --radius: 14px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  button { font: inherit; font-size: 16px; border: 0; border-radius: 10px; padding: 9px 14px; background: #eceef1; color: var(--text); cursor: pointer; }
+  button.primary { background: var(--primary); color: var(--primary-text); }
+  button.danger { background: transparent; color: var(--danger); }
+  button:disabled { opacity: .45; }
+  input, select, textarea { font: inherit; font-size: 16px; } /* 16px: evita lo zoom automatico di iOS sul focus */
+
+  .bar { flex: none; display: flex; align-items: center; gap: 8px;
+         padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+  .bar h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar h1 .dot { color: var(--primary); }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #empty { padding: 48px 24px; text-align: center; color: var(--muted); }
+  #empty h2 { color: var(--text); font-size: 20px; margin: 0 0 8px; }
+  #empty p { margin: 0 0 24px; line-height: 1.45; }
+  #empty button { padding: 14px 22px; }
+
+  #work { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 10px 0; gap: 8px; }
+  .tools { flex: none; display: flex; gap: 8px; align-items: center; }
+  .tools input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .tools span { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  #sheets { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  #sheets button { flex: none; padding: 6px 14px; border-radius: 999px; font-size: 14px; background: #fff; border: 1px solid var(--line); color: var(--muted); }
+  #sheets button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+  /* tabella */
+  #gridWrap { flex: 1; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--line); border-bottom: 0;
+              border-radius: var(--radius) var(--radius) 0 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+              padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  #grid { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px; font-variant-numeric: tabular-nums; }
+  #grid th, #grid td { height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap;
+                       overflow: hidden; text-overflow: ellipsis; text-align: left; font-weight: 400; }
+  #grid td + td, #grid th + th { border-left: 1px solid #f0f1f3; }
+  #grid tbody tr:nth-child(even) td { background: var(--row-alt); }
+  #grid td { background: #fff; cursor: text; }
+  #grid thead th { position: sticky; top: 0; z-index: 2; height: 40px; background: var(--head); color: var(--muted);
+                   font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; cursor: text; }
+  /* prima colonna (maniglia + primo campo) ferma durante lo scorrimento orizzontale */
+  #grid .h { position: sticky; left: 0; z-index: 1; width: 38px; padding: 0; text-align: center; color: #b0b6be; cursor: pointer; border-left: 0; }
+  #grid .k { position: sticky; left: 38px; z-index: 1; font-weight: 600; box-shadow: 1px 0 0 var(--line); }
+  #grid thead .h, #grid thead .k { z-index: 3; }
+  #grid thead .h { cursor: default; }
+  #grid .h svg { width: 16px; height: 16px; vertical-align: middle; }
+  #grid .num { text-align: right; }
+  #grid tr.hl td { background: var(--row-hl) !important; transition: background 1.2s; }
+  #grid .editing { padding: 0; box-shadow: inset 0 0 0 2px var(--primary); overflow: visible; }
+  #grid .editing input { width: 100%; height: 100%; border: 0; outline: 0; padding: 0 10px; background: #fff; font-size: 16px; color: var(--text); }
+  #grid .empty-msg { color: var(--muted); font-style: italic; cursor: default; }
+  #more { display: block; margin: 12px auto; }
+
+  #fab { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 50%;
+         font-size: 28px; line-height: 1; padding: 0; background: var(--primary); color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.22); }
+
+  dialog { border: 0; padding: 0; width: 100%; max-width: 640px; max-height: 100dvh; background: var(--bg); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  dialog.full { height: 100dvh; margin: auto; }
+  dialog.sheet { margin: auto auto 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .dlg-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
+              padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+  dialog.sheet .dlg-head { padding-top: 12px; }
+  .dlg-head h2 { flex: 1; margin: 0; font-size: 17px; text-align: center; }
+  .dlg-body { padding: 14px; display: grid; gap: 14px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px 2px; }
+  .field textarea, .field input, .field select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text); }
+  .field textarea { resize: none; min-height: 44px; overflow: hidden; line-height: 1.35; }
+  .field textarea:disabled { background: #eceef2; color: var(--muted); }
+  .field label small { font-style: italic; }
+  .field.check label { display: flex; gap: 10px; align-items: center; font-size: 16px; color: var(--text); margin: 0; }
+  .field.check input { width: 22px; height: 22px; }
+  .info { font-size: 14px; color: var(--muted); line-height: 1.5; background: var(--card); border-radius: 10px; padding: 10px 12px; }
+  .actions { display: grid; gap: 10px; }
+  .actions button { padding: 13px; }
+  .center { text-align: center; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50;
+           background: #222; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  #toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <h1 id="title">Editor colonne</h1>
+  <button id="btnFormat" hidden aria-label="Impostazioni file">⚙︎</button>
+  <button id="btnOpen">Apri</button>
+  <button id="btnExport" class="primary" hidden>Esporta</button>
+</header>
+<input type="file" id="file" hidden>
+
+<main>
+  <section id="empty">
+    <h2>Nessun file aperto</h2>
+    <p>Apri un file Excel (.xlsx) o un file di testo a colonne (CSV, separato da punto e virgola, tabulazione o barra verticale).<br>
+       Potrai modificare le singole voci e riesportarlo nello stesso formato.</p>
+    <button class="primary" id="btnOpenBig">Apri file</button>
+  </section>
+
+  <section id="work" hidden>
+    <div class="tools">
+      <input id="q" type="search" placeholder="Cerca…" autocomplete="off">
+      <span id="count"></span>
+    </div>
+    <div id="sheets" hidden></div>
+    <div id="gridWrap">
+      <table id="grid"></table>
+      <button id="more" hidden>Mostra altre righe</button>
+    </div>
+  </section>
+</main>
+
+<button id="fab" hidden aria-label="Nuova riga">+</button>
+
+<!-- Modifica riga -->
+<dialog id="dlgEdit" class="full">
+  <div class="dlg-head">
+    <button type="button" id="btnEditCancel">Annulla</button>
+    <h2 id="editTitle"></h2>
+    <button type="button" id="btnEditSave" class="primary">Salva</button>
+  </div>
+  <div class="dlg-body">
+    <div id="fields" class="dlg-body" style="padding:0"></div>
+    <button type="button" id="btnDelete" class="danger">Elimina riga</button>
+  </div>
+</dialog>
+
+<!-- Formato -->
+<dialog id="dlgFormat" class="sheet">
+  <div class="dlg-head">
+    <span style="width:72px"></span>
+    <h2>Formato file</h2>
+    <button type="button" id="btnFormatClose">Chiudi</button>
+  </div>
+  <div class="dlg-body">
+    <div class="field" id="fieldSheet">
+      <label for="selSheet">Foglio</label>
+      <select id="selSheet"></select>
+    </div>
+    <div class="field" id="fieldDelim">
+      <label for="selDelim">Separatore</label>
+      <select id="selDelim">
+        <option value=",">Virgola ( , )</option>
+        <option value=";">Punto e virgola ( ; )</option>
+        <option value="&#9;">Tabulazione</option>
+        <option value="|">Barra verticale ( | )</option>
+      </select>
+    </div>
+    <div class="field check">
+      <label><input type="checkbox" id="chkHeader"> La prima riga contiene i nomi delle colonne</label>
+    </div>
+    <div class="field">
+      <label for="selSort">Dove inserire le nuove righe</label>
+      <select id="selSort"></select>
+    </div>
+    <div class="info" id="formatInfo"></div>
+    <button type="button" id="btnCloseFile" class="danger">Chiudi file</button>
+  </div>
+</dialog>
+
+<!-- Esporta -->
+<dialog id="dlgExport" class="sheet">
+  <div class="dlg-head">
+    <span style="width:72px"></span>
+    <h2>Esporta</h2>
+    <button type="button" id="btnExportClose">Chiudi</button>
+  </div>
+  <div class="dlg-body">
+    <div class="field">
+      <label for="expName">Nome file</label>
+      <input id="expName" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="info" id="exportInfo"></div>
+    <div class="actions">
+      <button type="button" id="btnShare" class="primary">Condividi / Salva in File</button>
+      <button type="button" id="btnDownload">Scarica</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+/* ============ Stato ============
+   rows: array di { f: string[] (valori), q: boolean[] (campo originariamente tra virgolette) }.
+   Il flag q serve a riesportare le righe non toccate identiche all'originale. */
+const STORE_KEY = 'colonne:v1';
+const PAGE = 100;
+const DELIMS = [',', ';', '\t', '|'];
+const DELIM_LABEL = { ',': 'virgola', ';': 'punto e virgola', '\t': 'tabulazione', '|': 'barra verticale' };
+
+let S = null;          // documento aperto
+let shown = PAGE;      // righe visibili nella lista
+let editIdx = null;    // indice riga in modifica (-1 = nuova)
+
+const $ = id => document.getElementById(id);
+
+/* ============ Parsing (RFC 4180 tollerante) ============ */
+function parse(text, d) {
+  const rows = [];
+  let row = [], q = [], field = '', quoted = false, inQ = false;
+  const n = text.length;
+  for (let i = 0; i < n; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQ = false;
+      } else field += c;
+      continue;
+    }
+    if (c === '"' && field === '' && !quoted) { inQ = true; quoted = true; continue; }
+    if (c === d) { row.push(field); q.push(quoted); field = ''; quoted = false; continue; }
+    if (c === '\r' || c === '\n') {
+      row.push(field); q.push(quoted);
+      rows.push({ f: row, q });
+      row = []; q = []; field = ''; quoted = false;
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      continue;
+    }
+    field += c;
+  }
+  if (field !== '' || quoted || row.length) { row.push(field); q.push(quoted); rows.push({ f: row, q }); }
+  return rows;
+}
+
+function detectDelim(text) {
+  const truncated = text.length > 20000;
+  const sample = text.slice(0, 20000);
+  let best = ',', bestScore = -1;
+  for (const d of DELIMS) {
+    const rows = parse(sample, d).slice(0, 50);
+    if (truncated && rows.length > 1) rows.pop(); // ultima riga del campione forse troncata
+    const freq = new Map();
+    for (const r of rows) freq.set(r.f.length, (freq.get(r.f.length) || 0) + 1);
+    let mode = 1, mf = 0;
+    for (const [c, f] of freq) if (f > mf || (f === mf && c > mode)) { mode = c; mf = f; }
+    if (mode < 2) continue;
+    const score = mf * 1000 + mode; // prima la coerenza fra righe, poi il numero di colonne
+    if (score > bestScore) { bestScore = score; best = d; }
+  }
+  return best;
+}
+
+function detectEol(text) {
+  const i = text.search(/\r\n|\n|\r/);
+  if (i < 0) return '\n';
+  return text[i] === '\r' ? (text[i + 1] === '\n' ? '\r\n' : '\r') : '\n';
+}
+
+/* ============ Encoding ============ */
+function decode(buf) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) return { text: new TextDecoder('utf-8').decode(b.subarray(3)), enc: 'utf-8', bom: true };
+  if (b[0] === 0xFF && b[1] === 0xFE) return { text: new TextDecoder('utf-16le').decode(b.subarray(2)), enc: 'utf-16le', bom: true };
+  if (b[0] === 0xFE && b[1] === 0xFF) return { text: new TextDecoder('utf-16be').decode(b.subarray(2)), enc: 'utf-16be', bom: true };
+  try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(b), enc: 'utf-8', bom: false }; }
+  catch { return { text: new TextDecoder('windows-1252').decode(b), enc: 'windows-1252', bom: false }; }
+}
+
+let cp1252 = null;
+function encode(text, enc, bom) {
+  if (enc === 'utf-8') {
+    const body = new TextEncoder().encode(text);
+    if (!bom) return { bytes: body, lost: 0 };
+    const out = new Uint8Array(body.length + 3);
+    out.set([0xEF, 0xBB, 0xBF]); out.set(body, 3);
+    return { bytes: out, lost: 0 };
+  }
+  if (enc === 'utf-16le' || enc === 'utf-16be') {
+    const le = enc === 'utf-16le', off = bom ? 2 : 0;
+    const out = new Uint8Array(off + text.length * 2);
+    if (bom) out.set(le ? [0xFF, 0xFE] : [0xFE, 0xFF]);
+    for (let i = 0; i < text.length; i++) {
+      const u = text.charCodeAt(i), p = off + i * 2;
+      out[p] = le ? u & 0xFF : u >> 8; out[p + 1] = le ? u >> 8 : u & 0xFF;
+    }
+    return { bytes: out, lost: 0 };
+  }
+  // windows-1252: TextEncoder sa fare solo UTF-8, mappa inversa costruita dal decoder
+  if (!cp1252) {
+    cp1252 = new Map();
+    const dec = new TextDecoder('windows-1252');
+    for (let i = 0; i < 256; i++) cp1252.set(dec.decode(new Uint8Array([i])), i);
+  }
+  const out = new Uint8Array(text.length);
+  let lost = 0, n = 0;
+  for (const ch of text) { // per code point: un'emoji diventa un solo '?'
+    const v = cp1252.get(ch);
+    if (v === undefined) { out[n++] = 63; lost++; } else out[n++] = v;
+  }
+  return { bytes: out.subarray(0, n), lost };
+}
+
+/* ============ Serializzazione ============ */
+function serialize() {
+  const d = S.delim;
+  const cell = (v, wasQ) => (wasQ || v.includes(d) || v.includes('"') || v.includes('\n') || v.includes('\r'))
+    ? '"' + v.replace(/"/g, '""') + '"' : v;
+  const body = S.rows.map(r => r.f.map((v, i) => cell(v, r.q[i])).join(d)).join(S.eol);
+  return body + (S.trailing && S.rows.length ? S.eol : '');
+}
+
+/* ============ Excel (.xlsx) — ExcelJS caricato solo quando serve ============
+   Le celle non toccate restano come nel file (stili, formule, altri fogli):
+   si riscrivono solo le celle effettivamente modificate. */
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+let excelLib = null;
+function loadExcelJS() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  return excelLib ??= new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'vendor/exceljs.min.js';
+    s.onload = () => res(window.ExcelJS);
+    s.onerror = () => { excelLib = null; s.remove(); rej(new Error('libreria Excel non disponibile (al primo utilizzo serve la rete)')); };
+    document.head.appendChild(s);
+  });
+}
+
+const pad = n => String(n).padStart(2, '0');
+// ExcelJS rappresenta le date in UTC: lettura e scrittura sempre con i getter/setter UTC
+function fmtDate(d) {
+  const hm = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  if (d.getUTCFullYear() < 1900) return hm; // solo orario (Excel lo ancora al 30/12/1899)
+  const g = `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+  return hm === '00:00' ? g : `${g} ${hm}`;
+}
+function parseDate(s) {
+  let m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
+  if (m) {
+    const d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)));
+    return d.getUTCDate() === +m[1] && d.getUTCMonth() === +m[2] - 1 ? d : null;
+  }
+  m = s.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (m && +m[1] < 24 && +m[2] < 60) return new Date(Date.UTC(1899, 11, 30, +m[1], +m[2]));
+  return null;
+}
+const isPct = cell => /%/.test(cell.numFmt || '');
+const tidy = v => String(+v.toPrecision(15)).replace('.', ','); // niente 0,30000000000000004
+const fmtNum = (v, pct) => pct ? tidy(v * 100) + '%' : tidy(v);
+function parseNum(s, pct) {
+  let t = s.trim().replace(/\s/g, '');
+  if (pct && t.endsWith('%')) t = t.slice(0, -1);
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); // 1.234,50 → 1234.50
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return null;
+  return pct ? Number(t) / 100 : Number(t);
+}
+const plain = x => x == null ? '' : typeof x === 'object'
+  ? (x.richText ? x.richText.map(r => r.text).join('') : String(x.text ?? '')) : String(x);
+
+// tipi: '' vuota · n numero · s testo · b booleano · d data · f formula · rt testo formattato · h link · e errore · m cella unita
+function valueText(v, cell) {
+  if (v == null) return ['', ''];
+  if (typeof v === 'number') return [fmtNum(v, isPct(cell)), 'n'];
+  if (typeof v === 'string') return [v, 's'];
+  if (typeof v === 'boolean') return [v ? 'VERO' : 'FALSO', 'b'];
+  if (v instanceof Date) return [fmtDate(v), 'd'];
+  if (v.formula || v.sharedFormula) return [valueText(v.result, cell)[0], 'f'];
+  if (v.richText) return [plain(v), 'rt'];
+  if (v.hyperlink) return [plain(v.text), 'h'];
+  if (v.error) return [v.error, 'e'];
+  return [String(cell.text ?? ''), 's'];
+}
+function cellInfo(cell) {
+  if (!cell) return { t: '', ty: '', ro: false };
+  if (cell.isMerged && cell.master.address !== cell.address)
+    return { t: valueText(cell.master.value, cell.master)[0], ty: 'm', ro: true };
+  const [t, ty] = valueText(cell.value, cell);
+  return { t, ty, ro: ty === 'f' };
+}
+
+function readRow(ws, r, w) {
+  const row = ws.findRow(r), f = [], ty = [], ro = [];
+  for (let c = 1; c <= w; c++) {
+    const i = cellInfo(row && row.findCell(c));
+    f.push(i.t); ty.push(i.ty); ro.push(i.ro);
+  }
+  return { r, f, ty, ro, q: [] };
+}
+function sheetRows(ws) {
+  const rows = [];
+  for (let r = 1; r <= ws.rowCount; r++) rows.push(readRow(ws, r, ws.columnCount));
+  // via le righe vuote in testa/coda (spesso righe solo formattate) e le colonne vuote in coda
+  const filled = (x, c) => x.f[c] !== '' || x.ty[c] === 'f'; // una formula conta anche se il risultato è vuoto
+  const empty = x => !x.f.some((_, c) => filled(x, c));
+  while (rows.length && empty(rows[rows.length - 1])) rows.pop();
+  while (rows.length && empty(rows[0])) rows.shift();
+  let w = 0;
+  for (const x of rows) for (let c = x.f.length - 1; c >= w; c--) if (filled(x, c)) { w = c + 1; break; }
+  for (const x of rows) { x.f.length = w; x.ty.length = w; x.ro.length = w; }
+  return rows;
+}
+const currentSheet = () => S.wb.getWorksheet(S.sheet);
+
+/* Inserire o eliminare righe sposta le celle: ExcelJS non aggiorna i riferimenti delle formule,
+   lo facciamo noi come Excel (tutti i riferimenti alle righe spostate, anche assoluti e da altri fogli). */
+const REF_RE = /("(?:[^"]|"")*")|(^|[^A-Za-z0-9_.$])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\$?\d+:\$?\d+)(?![\w(!])/g;
+function shiftRef(ref, at, delta) {
+  const p = ref.split(':').map(s => { const m = s.match(/^(\$?[A-Z]{0,3}\$?)(\d+)$/); return { head: m[1], row: +m[2] }; });
+  if (delta > 0) { for (const x of p) if (x.row >= at) x.row += delta; }
+  else if (p.length === 1) {
+    if (p[0].row === at) return '#REF!';
+    if (p[0].row > at) p[0].row--;
+  } else {
+    const r1 = p[0].row > at ? p[0].row - 1 : p[0].row, r2 = p[1].row >= at ? p[1].row - 1 : p[1].row;
+    if (r2 < r1) return '#REF!';
+    p[0].row = r1; p[1].row = r2;
+  }
+  return p.map(x => x.head + x.row).join(':');
+}
+function shiftFormula(f, ownSheet, target, at, delta) {
+  return f.replace(REF_RE, (m, str, pre, sheet, ref) => {
+    if (str) return m; // testo tra virgolette
+    const sh = sheet ? sheet.slice(0, -1).replace(/^'(.*)'$/, '$1').replace(/''/g, "'") : ownSheet;
+    if (sh !== target) return m;
+    const out = shiftRef(ref, at, delta);
+    return pre + (out === '#REF!' ? out : (sheet || '') + out);
+  });
+}
+const eachFormula = (wb, fn) => wb.worksheets.forEach(ws => ws.eachRow(row => row.eachCell(cell => {
+  const v = cell.value;
+  if (v && typeof v === 'object' && (v.formula || v.sharedFormula)) fn(cell, v, ws);
+})));
+// le formule "condivise" dipendono dalla posizione della cella master: prima di spostare righe le rendiamo autonome
+function unshareFormulas(wb) {
+  const todo = [];
+  eachFormula(wb, (cell, v) => { if (v.sharedFormula || v.shareType === 'shared') todo.push([cell, cell.formula, v.result]); });
+  for (const [cell, formula, result] of todo) cell.value = formula ? { formula, result } : (result ?? null);
+}
+function shiftRefs(wb, target, at, delta) {
+  eachFormula(wb, (cell, v, ws) => {
+    const nf = shiftFormula(v.formula, ws.name, target, at, delta);
+    if (nf !== v.formula) cell.value = { ...v, formula: nf };
+  });
+}
+
+// posizione alfabetica di una nuova riga (colonna scelta in ⚙︎; -1 = in fondo)
+const collator = new Intl.Collator('it', { sensitivity: 'base', numeric: true });
+function insertIndex(vals) {
+  const c = S.sortCol ?? 0, key = (vals[c] ?? '').trim();
+  if (c < 0 || !key) return S.rows.length;
+  for (let i = start(); i < S.rows.length; i++)
+    if (collator.compare((S.rows[i].f[c] ?? '').trim(), key) > 0) return i;
+  return S.rows.length;
+}
+
+function setDate(cell, d) {
+  cell.value = d;
+  if (!cell.numFmt || cell.numFmt === 'General')
+    cell.numFmt = d.getUTCFullYear() < 1900 ? 'hh:mm' : (d.getUTCHours() || d.getUTCMinutes() ? 'dd/mm/yyyy hh:mm' : 'dd/mm/yyyy');
+}
+// Scrive il testo nella cella rispettando il tipo originale (o quello della colonna, per le celle vuote)
+function writeCell(cell, text, ty, hint) {
+  if (text === '') { cell.value = null; return; }
+  const kind = ty || hint;
+  if (kind === 'n') { const n = parseNum(text, isPct(cell)); if (n !== null) { cell.value = n; return; } }
+  else if (kind === 'd') { const d = parseDate(text); if (d) { setDate(cell, d); return; } }
+  else if (kind === 'b') {
+    const u = text.trim().toUpperCase();
+    if (['VERO', 'TRUE', 'FALSO', 'FALSE'].includes(u)) { cell.value = u === 'VERO' || u === 'TRUE'; return; }
+  }
+  else if (ty === 'h') { cell.value = { text, hyperlink: cell.value.hyperlink }; return; }
+  else if (!kind) { // nessun indizio: numero o data se lo sembra, ma "00123" (codici, CAP) resta testo
+    if (!/^[-+]?0\d/.test(text.trim())) { const n = parseNum(text, false); if (n !== null) { cell.value = n; return; } }
+    const d = parseDate(text); if (d) { setDate(cell, d); return; }
+  }
+  cell.value = text;
+}
+// tipo della stessa colonna nella riga dati più vicina (prima sopra, poi sotto); isNew: la riga i non esiste ancora
+function hintType(i, c, isNew) {
+  const pick = t => (t === 'n' || t === 'd' || t === 'b' || t === 's') ? t : (t === 'rt' || t === 'h') ? 's' : '';
+  for (let k = i - 1; k >= start(); k--) { const t = pick(S.rows[k].ty[c]); if (t) return t; }
+  for (let k = isNew ? i : i + 1; k < S.rows.length; k++) { const t = pick(S.rows[k].ty[c]); if (t) return t; }
+  return '';
+}
+
+async function loadXlsx(name, buf, saved) {
+  const ExcelJS = await loadExcelJS();
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const first = wb.worksheets.find(w => w.state === 'visible') || wb.worksheets[0];
+  if (!first) throw new Error('il file non contiene fogli');
+  S = { kind: 'xlsx', name, wb, sheet: first.id, header: true, sortCol: 0, dirty: false, rows: [] };
+  if (saved) {
+    S.header = saved.header; S.dirty = saved.dirty; S.sortCol = saved.sortCol ?? 0;
+    if (wb.getWorksheet(saved.sheet)) S.sheet = saved.sheet;
+  }
+  S.rows = sheetRows(currentSheet());
+  shown = PAGE; sel = null; $('gridWrap').scrollTo(0, 0);
+  if (!saved) { $('q').value = ''; persist(); }
+  render();
+}
+
+const toB64 = buf => {
+  const b = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const fromB64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0)).buffer;
+
+/* ============ Apertura ============ */
+function load(name, text, enc, bom, delim) {
+  const d = delim || detectDelim(text);
+  S = {
+    kind: 'csv',
+    name, text, enc, bom, delim: d,
+    eol: detectEol(text),
+    trailing: /[\r\n]$/.test(text),
+    header: true,
+    sortCol: 0,
+    rows: parse(text, d),
+    dirty: false,
+  };
+  shown = PAGE; sel = null; $('gridWrap').scrollTo(0, 0);
+  $('q').value = '';
+  persist();
+  render();
+}
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (S && S.dirty && !confirm('Ci sono modifiche non esportate. Aprire un altro file e perderle?')) return;
+  try {
+    const buf = await f.arrayBuffer();
+    const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if (b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0) { // .xls binario (OLE)
+      alert('Questo è un file Excel nel vecchio formato .xls.\n\nAprilo in Excel o Numbers e salvalo come .xlsx, poi riaprilo qui.');
+      return;
+    }
+    if (b[0] === 0x50 && b[1] === 0x4B && b[2] === 0x03 && b[3] === 0x04) { // .xlsx = ZIP
+      toast('Apertura file Excel…');
+      await loadXlsx(f.name, buf);
+    } else {
+      const { text, enc, bom } = decode(buf);
+      load(f.name, text, enc, bom);
+    }
+    toast(`${dataCount()} righe caricate`);
+  } catch (err) {
+    alert('Impossibile leggere il file: ' + err.message);
+  }
+});
+
+function openPicker() { $('file').click(); }
+$('btnOpen').onclick = openPicker;
+$('btnOpenBig').onclick = openPicker;
+
+/* ============ Persistenza locale (iOS chiude spesso le schede) ============ */
+let persistTimer = null, quotaWarned = false;
+function persist() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(async () => {
+    try {
+      if (!S) localStorage.removeItem(STORE_KEY);
+      else if (S.kind === 'xlsx') {
+        const doc = S, buf = await doc.wb.xlsx.writeBuffer();
+        if (doc !== S) return; // nel frattempo è stato aperto/chiuso un altro file
+        localStorage.setItem(STORE_KEY, JSON.stringify({ kind: 'xlsx', name: S.name, sheet: S.sheet, header: S.header, sortCol: S.sortCol, dirty: S.dirty, b64: toB64(buf) }));
+      }
+      else localStorage.setItem(STORE_KEY, JSON.stringify(S));
+    } catch {
+      if (!quotaWarned) { quotaWarned = true; toast('File troppo grande per il salvataggio automatico: esporta prima di chiudere'); }
+    }
+  }, 300);
+}
+async function restore() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { }
+  if (!saved) return;
+  if (saved.kind === 'xlsx') {
+    try { await loadXlsx(saved.name, fromB64(saved.b64), saved); }
+    catch { S = null; toast('Impossibile ripristinare il file Excel: riaprilo'); }
+  } else S = saved;
+}
+
+/* ============ Tabella ============ */
+const start = () => (S.header && S.rows.length ? 1 : 0);
+const dataCount = () => S.rows.length - start();
+const colCount = () => S.rows.reduce((m, r) => Math.max(m, r.f.length), 0);
+const colName = c => (S.header && S.rows[0] && S.rows[0].f[c]) || `Colonna ${c + 1}`;
+const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const NUM_RE = /^[-+]?[\d.\s]*\d(,\d+)?\s*[%€]?$/;
+const isNumCell = (r, c) => {
+  const ty = r.ty?.[c], v = r.f[c] ?? '';
+  return ty ? (ty === 'n' || ty === 'd' || (ty === 'f' && NUM_RE.test(v))) : NUM_RE.test(v);
+};
+const shown1 = v => v.replace(/\r?\n/g, ' ↵ ');
+const ICON_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+
+let sel = null;     // riga da evidenziare dopo un inserimento { i }
+let editing = null; // cella in modifica { i, c, td, orig }
+
+function matches() {
+  const q = $('q').value.trim().toLowerCase();
+  const out = [];
+  for (let i = start(); i < S.rows.length; i++)
+    if (!q || S.rows[i].f.some(v => v.toLowerCase().includes(q))) out.push(i);
+  return out;
+}
+
+function colWidths(cols) {
+  if (S.kind === 'xlsx') {
+    const ws = currentSheet(); // proporzioni reali del foglio (unità Excel ≈ caratteri)
+    return Array.from({ length: cols }, (_, c) => {
+      const w = ws.getColumn(c + 1).width;
+      return Math.max(80, Math.min(320, w ? Math.round(w * 8 + 24) : 120));
+    });
+  }
+  return Array.from({ length: cols }, (_, c) => {
+    let m = 4;
+    for (const r of S.rows.slice(0, 60)) m = Math.max(m, Math.min(36, (r.f[c] ?? '').length));
+    return Math.max(80, Math.min(280, m * 8.5 + 26));
+  });
+}
+
+function cellHtml(i, c, tag) {
+  const r = S.rows[i], cls = [c === 0 ? 'k' : '', isNumCell(r, c) ? 'num' : ''].filter(Boolean).join(' ');
+  return `<${tag} data-i="${i}" data-c="${c}"${cls ? ` class="${cls}"` : ''}>${esc(shown1(r.f[c] ?? ''))}</${tag}>`;
+}
+
+function setTitle() {
+  $('title').innerHTML = S ? (S.dirty ? '<span class="dot">●</span> ' : '') + esc(S.name) : 'Editor colonne';
+}
+
+function render() {
+  editing = null;
+  const open = !!S;
+  $('empty').hidden = open;
+  $('work').hidden = !open;
+  $('fab').hidden = !open;
+  $('btnExport').hidden = $('btnFormat').hidden = !open;
+  setTitle();
+  if (!open) return;
+
+  const idx = matches(), cols = Math.max(colCount(), 1), widths = colWidths(cols);
+  let h = `<colgroup><col style="width:38px">${widths.map(w => `<col style="width:${w}px">`).join('')}</colgroup>`;
+  h += '<thead><tr><th class="h"></th>';
+  for (let c = 0; c < cols; c++)
+    h += start() ? cellHtml(0, c, 'th') : `<th${c === 0 ? ' class="k"' : ''}>Colonna ${c + 1}</th>`;
+  h += '</tr></thead><tbody>';
+  for (const i of idx.slice(0, shown)) {
+    h += `<tr data-row="${i}"${sel && sel.i === i ? ' class="hl"' : ''}><td class="h" data-open="${i}" title="Apri la riga">${ICON_OPEN}</td>`;
+    for (let c = 0; c < cols; c++) h += cellHtml(i, c, 'td');
+    h += '</tr>';
+  }
+  if (!idx.length) h += `<tr><td class="h"></td><td class="empty-msg" colspan="${cols}">${$('q').value ? 'Nessuna riga corrisponde alla ricerca' : 'Nessuna riga: usa + per aggiungerne una'}</td></tr>`;
+  h += '</tbody>';
+  const g = $('grid');
+  g.style.width = widths.reduce((a, b) => a + b, 38) + 'px';
+  g.innerHTML = h;
+  $('more').hidden = idx.length <= shown;
+  $('count').textContent = idx.length === dataCount() ? `${idx.length} righe` : `${idx.length} di ${dataCount()}`;
+
+  // fogli del file Excel come "pillole" (solo se più di uno)
+  const sheets = S.kind === 'xlsx' ? S.wb.worksheets.filter(w => w.state === 'visible' || w.id === S.sheet) : [];
+  $('sheets').hidden = sheets.length < 2;
+  $('sheets').innerHTML = sheets.map(w => `<button data-sheet="${w.id}"${w.id === S.sheet ? ' class="on"' : ''}>${esc(w.name)}</button>`).join('');
+
+  if (sel) { // riga appena aggiunta: la porto in vista ed evidenzio per un attimo
+    const tr = g.querySelector(`tr[data-row="${sel.i}"]`);
+    if (tr) { tr.scrollIntoView({ block: 'center' }); setTimeout(() => tr.classList.remove('hl'), 1400); }
+    sel = null;
+  }
+}
+
+/* ---- modifica direttamente nella cella ---- */
+function startEdit(td) {
+  const i = +td.dataset.i, c = +td.dataset.c, r = S.rows[i];
+  if (r.ty?.[c] === 'f') { toast('Valore calcolato da una formula: si aggiorna in Excel'); return; }
+  if (r.ro?.[c]) { toast('Cella unita: modificala dalla scheda della riga'); return; }
+  if ((r.f[c] ?? '').includes('\n')) { openEdit(i); return; } // testo su più righe: scheda completa
+  const orig = r.f[c] ?? '';
+  editing = { i, c, td, orig };
+  td.classList.add('editing');
+  td.innerHTML = `<input enterkeyhint="next" autocomplete="off" spellcheck="false"${isNumCell(r, c) ? ' inputmode="decimal"' : ''}>`;
+  const inp = td.firstChild;
+  inp.value = orig;
+  if (isNumCell(r, c)) inp.style.textAlign = 'right';
+  inp.focus();
+  inp.select();
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); finishEdit(true); }
+    else if (e.key === 'Escape') { inp.value = editing.orig; finishEdit(false); }
+  });
+  inp.addEventListener('blur', () => finishEdit(false));
+}
+
+// chiude la modifica; con next=true passa alla stessa colonna della riga sotto (come Invio in un foglio di calcolo)
+function finishEdit(next) {
+  if (!editing) return;
+  const { i, c, td, orig } = editing;
+  const val = td.firstChild.value;
+  editing = null;
+  if (val !== orig) {
+    const r = S.rows[i], vals = Array.from({ length: Math.max(colCount(), 1) }, (_, k) => r.f[k] ?? '');
+    vals[c] = val;
+    if (S.kind === 'xlsx' ? xlsxUpdate(i, vals) : csvUpdate(i, vals)) { S.dirty = true; persist(); setTitle(); }
+  }
+  // aggiorna solo questa riga, senza ridisegnare la tabella (il tocco su un'altra cella non va perso)
+  const r = S.rows[i];
+  $('grid').querySelectorAll(`[data-i="${i}"]`).forEach(el => {
+    const k = +el.dataset.c;
+    if (el === td) { td.classList.remove('editing'); }
+    el.textContent = shown1(r.f[k] ?? '');
+    el.classList.toggle('num', isNumCell(r, k));
+  });
+  if (next) {
+    const nextTr = td.closest('tr').nextElementSibling;
+    const nt = nextTr?.querySelector(`[data-c="${c}"]`) ?? (td.tagName === 'TH' ? $('grid').querySelector(`tbody [data-c="${c}"]`) : null);
+    if (nt) startEdit(nt);
+  }
+}
+
+$('grid').addEventListener('click', e => {
+  const open = e.target.closest('[data-open]');
+  if (open) { openEdit(+open.dataset.open); return; } // maniglia: scheda con tutti i campi della riga
+  const td = e.target.closest('[data-c]');
+  if (td && !td.classList.contains('editing') && td.dataset.i !== undefined) startEdit(td);
+});
+$('sheets').addEventListener('click', e => {
+  const b = e.target.closest('button[data-sheet]');
+  if (b && +b.dataset.sheet !== S.sheet) switchSheet(+b.dataset.sheet);
+});
+$('q').addEventListener('input', () => { shown = PAGE; render(); });
+$('more').onclick = () => { shown += PAGE; render(); };
+$('fab').onclick = () => openEdit(-1);
+
+function switchSheet(id) {
+  // le modifiche fatte sugli altri fogli restano nel file: cambiare foglio non perde nulla
+  S.sheet = id;
+  S.rows = sheetRows(currentSheet());
+  shown = PAGE; sel = null; $('gridWrap').scrollTo(0, 0); $('q').value = '';
+  persist(); render();
+}
+
+/* ============ Modifica riga ============ */
+function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+
+function openEdit(i) {
+  editIdx = i;
+  const r = i >= 0 ? S.rows[i] : { f: [], q: [] };
+  const cols = Math.max(colCount(), 1);
+  $('editTitle').textContent = i >= 0 ? (r.f[0] || 'Riga') : 'Nuova riga';
+  $('btnDelete').hidden = i < 0;
+  $('fields').innerHTML = Array.from({ length: cols }, (_, c) => {
+    const ty = r.ty?.[c];
+    const note = ty === 'f' ? ' <small>· formula, calcolata da Excel</small>' : ty === 'm' ? ' <small>· cella unita</small>' : '';
+    return `<div class="field"><label for="f${c}">${esc(colName(c))}${note}</label>` +
+      `<textarea id="f${c}" rows="1"${r.ro?.[c] ? ' disabled' : ''}>${esc(r.f[c] ?? '')}</textarea></div>`;
+  }).join('');
+  $('dlgEdit').showModal();
+  $('fields').querySelectorAll('textarea').forEach(autosize);
+  $('dlgEdit').scrollTop = 0;
+}
+$('fields').addEventListener('input', e => { if (e.target.tagName === 'TEXTAREA') autosize(e.target); });
+
+$('btnEditCancel').onclick = () => $('dlgEdit').close();
+
+// --- CSV ---
+// le funzioni *Add restituiscono l'indice della riga inserita (-1 = niente da inserire)
+function csvAdd(vals) {
+  if (vals.every(v => v === '')) return -1;
+  const i = insertIndex(vals);
+  S.rows.splice(i, 0, { f: vals, q: vals.map(() => false) });
+  return i;
+}
+function csvUpdate(i, vals) {
+  const r = S.rows[i];
+  // conserva la lunghezza originale della riga (righe "corte" restano corte se non si riempiono campi in più)
+  let len = r.f.length;
+  for (let c = vals.length - 1; c >= len; c--) if (vals[c] !== '') { len = c + 1; break; }
+  const nf = vals.slice(0, len);
+  if (nf.length === r.f.length && nf.every((v, c) => v === r.f[c])) return false;
+  r.f = nf;
+  while (r.q.length < len) r.q.push(false);
+  return true;
+}
+
+// --- Excel: si scrivono solo le celle cambiate, il resto della riga resta intatto ---
+function xlsxUpdate(i, vals) {
+  const ws = currentSheet(), x = S.rows[i];
+  let changed = false;
+  vals.forEach((v, c) => {
+    if (x.ro[c] || v === (x.f[c] ?? '')) return;
+    writeCell(ws.getRow(x.r).getCell(c + 1), v, x.ty[c] || '', hintType(i, c));
+    changed = true;
+  });
+  if (changed) S.rows[i] = readRow(ws, x.r, colCount());
+  return changed;
+}
+function xlsxAdd(vals) {
+  if (vals.every(v => v === '')) return -1;
+  const ws = currentSheet(), i = insertIndex(vals), last = S.rows[S.rows.length - 1];
+  let rn;
+  if (i < S.rows.length) { // in mezzo: si fa spazio spostando giù le righe sotto
+    rn = S.rows[i].r;
+    unshareFormulas(S.wb);
+    ws.spliceRows(rn, 0, []);
+    shiftRefs(S.wb, ws.name, rn, 1);
+    for (const x of S.rows) if (x.r >= rn) x.r++;
+  } else rn = last ? last.r + 1 : 1;
+  const row = ws.getRow(rn);
+  // stile e altezza dalla riga dati vicina (sopra, oppure sotto se diventa la prima); mai dall'intestazione
+  const near = i - 1 >= start() ? S.rows[i - 1] : S.rows[i];
+  if (near) {
+    const src = ws.getRow(near.r);
+    if (src.height) row.height = src.height;
+    for (let c = 1; c <= vals.length; c++) row.getCell(c).style = JSON.parse(JSON.stringify(src.getCell(c).style || {}));
+  }
+  vals.forEach((v, c) => { if (v !== '') writeCell(row.getCell(c + 1), v, '', hintType(i, c, true)); });
+  S.rows.splice(i, 0, readRow(ws, rn, colCount()));
+  return i;
+}
+function xlsxDelete(i) {
+  const ws = currentSheet(), r = S.rows[i].r;
+  unshareFormulas(S.wb);
+  ws.spliceRows(r, 1);
+  shiftRefs(S.wb, ws.name, r, -1);
+  S.rows.splice(i, 1);
+  for (const x of S.rows) if (x.r > r) x.r--;
+}
+
+$('btnEditSave').onclick = () => {
+  const vals = [...$('fields').querySelectorAll('textarea')].map(t => t.value);
+  const isNew = editIdx < 0, x = S.kind === 'xlsx';
+  const res = isNew ? (x ? xlsxAdd(vals) : csvAdd(vals))
+                    : ((x ? xlsxUpdate(editIdx, vals) : csvUpdate(editIdx, vals)) ? editIdx : -1);
+  $('dlgEdit').close();
+  if (res < 0) return;
+  if (isNew) {
+    shown = Math.max(shown, dataCount());
+    $('q').value = ''; // la nuova riga deve essere visibile anche se c'era un filtro
+    sel = { i: res };
+  }
+  S.dirty = true;
+  persist(); render();
+  toast(isNew ? ((S.sortCol ?? 0) >= 0 ? 'Riga aggiunta in ordine alfabetico' : 'Riga aggiunta in fondo') : 'Riga aggiornata');
+};
+
+$('btnDelete').onclick = () => {
+  if (!confirm('Eliminare questa riga?')) return;
+  if (S.kind === 'xlsx') xlsxDelete(editIdx); else S.rows.splice(editIdx, 1);
+  sel = null;
+  S.dirty = true;
+  persist(); render();
+  $('dlgEdit').close();
+  toast('Riga eliminata');
+};
+
+/* ============ Formato ============ */
+const ENC_LABEL = { 'utf-8': 'UTF-8', 'utf-16le': 'UTF-16 LE', 'utf-16be': 'UTF-16 BE', 'windows-1252': 'Windows-1252 (ANSI)' };
+const EOL_LABEL = { '\r\n': 'Windows (CRLF)', '\n': 'Unix (LF)', '\r': 'Mac classico (CR)' };
+
+function fillFormat() {
+  const x = S.kind === 'xlsx';
+  $('fieldSheet').hidden = !x;
+  $('fieldDelim').hidden = x;
+  $('chkHeader').checked = S.header;
+  $('selSort').innerHTML = '<option value="-1">In fondo, senza ordinare</option>' +
+    Array.from({ length: colCount() }, (_, c) => `<option value="${c}">In ordine alfabetico per «${esc(colName(c))}»</option>`).join('');
+  $('selSort').value = String(S.sortCol ?? 0);
+  const counts = `Colonne: <b>${colCount()}</b> · Righe dati: <b>${dataCount()}</b><br>`;
+  if (x) {
+    $('selSheet').innerHTML = S.wb.worksheets.map(w =>
+      `<option value="${w.id}">${esc(w.name)}${w.state !== 'visible' ? ' (nascosto)' : ''}</option>`).join('');
+    $('selSheet').value = S.sheet;
+    $('formatInfo').innerHTML = `Formato: <b>Excel (.xlsx)</b> · Fogli: <b>${S.wb.worksheets.length}</b><br>` + counts +
+      `L'esportazione riscrive solo le celle modificate: formattazione, formule e altri fogli restano invariati.`;
+  } else {
+    $('selDelim').value = S.delim;
+    $('formatInfo').innerHTML =
+      `Codifica: <b>${ENC_LABEL[S.enc]}</b>${S.bom ? ' con BOM' : ''}<br>` +
+      `Fine riga: <b>${EOL_LABEL[S.eol]}</b><br>` + counts +
+      `L'esportazione mantiene separatore, codifica e fine riga.`;
+  }
+}
+$('btnFormat').onclick = () => { fillFormat(); $('dlgFormat').showModal(); };
+$('btnFormatClose').onclick = () => $('dlgFormat').close();
+
+$('selSheet').onchange = e => { switchSheet(+e.target.value); fillFormat(); };
+$('selSort').onchange = e => { S.sortCol = +e.target.value; persist(); };
+$('selDelim').onchange = e => {
+  const d = e.target.value;
+  if (S.dirty && !confirm('Cambiare separatore rilegge il file originale e annulla le modifiche. Continuare?')) {
+    e.target.value = S.delim; return;
+  }
+  const { header, sortCol } = S;
+  load(S.name, S.text, S.enc, S.bom, d);
+  S.header = header; S.sortCol = sortCol;
+  persist(); render();
+  fillFormat();
+  toast(`Separatore: ${DELIM_LABEL[d]}`);
+};
+$('chkHeader').onchange = e => { S.header = e.target.checked; persist(); render(); fillFormat(); };
+
+$('btnCloseFile').onclick = () => {
+  if (S.dirty && !confirm('Ci sono modifiche non esportate. Chiudere comunque?')) return;
+  S = null; persist(); render();
+  $('dlgFormat').close();
+};
+
+/* ============ Esporta ============
+   Il file viene preparato all'apertura del pannello: su iOS navigator.share() va chiamato
+   subito nel tocco dell'utente, senza attese asincrone prima. */
+let expBytes = null, expType = '';
+const currentFile = () => new File([expBytes], $('expName').value.trim() || S.name, { type: expType });
+
+$('btnExport').onclick = async () => {
+  $('expName').value = S.name;
+  $('btnShare').disabled = $('btnDownload').disabled = true;
+  $('exportInfo').textContent = 'Preparazione del file…';
+  $('dlgExport').showModal();
+  try {
+    if (S.kind === 'xlsx') {
+      if (S.dirty) S.wb.calcProperties.fullCalcOnLoad = true; // Excel ricalcola le formule all'apertura
+      expBytes = new Uint8Array(await S.wb.xlsx.writeBuffer());
+      expType = XLSX_MIME;
+      $('exportInfo').innerHTML = `File <b>Excel (.xlsx)</b>: formattazione, formule e altri fogli restano come nell'originale.` +
+        (S.dirty ? ' Le formule si aggiornano all\'apertura in Excel.' : '');
+    } else {
+      const { bytes, lost } = encode(serialize(), S.enc, S.bom);
+      expBytes = bytes;
+      expType = S.delim === '\t' ? 'text/tab-separated-values' : 'text/csv';
+      $('exportInfo').innerHTML =
+        `Stesso formato dell'originale: separatore <b>${DELIM_LABEL[S.delim]}</b>, ${ENC_LABEL[S.enc]}${S.bom ? ' con BOM' : ''}, fine riga ${EOL_LABEL[S.eol]}.` +
+        (lost ? `<br><b style="color:var(--danger)">Attenzione: ${lost} caratteri non rappresentabili in ${ENC_LABEL[S.enc]} verranno sostituiti con "?".</b>` : '');
+    }
+    $('btnShare').hidden = !(navigator.canShare && navigator.canShare({ files: [currentFile()] }));
+    $('btnShare').disabled = $('btnDownload').disabled = false;
+  } catch (err) {
+    $('exportInfo').textContent = 'Errore nella preparazione del file: ' + err.message;
+  }
+};
+$('btnExportClose').onclick = () => $('dlgExport').close();
+
+$('btnShare').onclick = async () => {
+  try {
+    await navigator.share({ files: [currentFile()] });
+    exported();
+  } catch (err) {
+    if (err.name !== 'AbortError') toast('Condivisione non riuscita: usa "Scarica"');
+  }
+};
+
+$('btnDownload').onclick = () => {
+  const file = currentFile();
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  exported();
+};
+
+function exported() {
+  S.dirty = false;
+  persist(); render();
+  $('dlgExport').close();
+  toast('File esportato');
+}
+
+/* ============ Varie ============ */
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+window.addEventListener('beforeunload', e => { if (S && S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+
+restore().then(render);
+</script>
+</body>
+</html>
